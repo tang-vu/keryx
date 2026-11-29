@@ -53,14 +53,24 @@ export async function discoverPublicReferences(db: PublicReferenceDb, question: 
     for (const item of reference.items) retainExactItemClaimUrls(itemClaimUrls, item.link,
       [reference.url, ...(reference.rssUrl ? [reference.rssUrl] : [])]);
     if (!reference.active) continue;
-    const items: SourceItem[] = [...referenceItems(reference)];
-    for (const archived of archivedByReference.get(reference.id) ?? []) {
-      const position = items.findIndex(item => item.id === archived.id
-        || canonicalPublicArticleUrl(item.link) === canonicalPublicArticleUrl(archived.link));
-      const retained = { ...archived, sourceId: reference.id };
-      if (position < 0) items.push(retained);
-      else items[position] = retained;
-      retainExactItemClaimUrls(itemClaimUrls, archived.link, [reference.url, reference.rssUrl]);
+    const items = referenceItems(reference);
+    const history = archivedByReference.get(reference.id);
+    if (history) {
+      // Common archive hits match an early feed ID. Parse URLs only as far as
+      // each search needs, and keep each cached URL aligned with its slot.
+      const links: (string | null | undefined)[] = [];
+      for (const archived of history) {
+        const link = canonicalPublicArticleUrl(archived.link);
+        const match = items.findIndex((item, index) => {
+          if (item.id === archived.id) return true;
+          if (links[index] === undefined) links[index] = canonicalPublicArticleUrl(item.link);
+          return links[index] === link;
+        });
+        const index = match < 0 ? items.length : match;
+        items[index] = { ...archived, sourceId: reference.id };
+        links[index] = link;
+        retainExactItemClaimUrls(itemClaimUrls, archived.link, [reference.url, reference.rssUrl]);
+      }
     }
     const resolution = resolver ? await resolver.resolve(reference, async (sourceId, link) => {
       const exact = items.filter(item => item.sourceId === sourceId && item.link === link);
