@@ -12,6 +12,21 @@ function archived(value: PublicReference): PublicReferenceArticle {
     lastCollectedAt: "2026-10-12T00:00:00.000Z", contentVersion: "sha256:fixture" };
 }
 describe("historical public article discovery", () => {
+  it("matches subsequent archive rows against the replacement's current article URL", async () => {
+    const oldUrl = "https://publisher.test/original";
+    const newUrl = "https://publisher.test/moved";
+    const recent = snapshot("Old preview", "Old preview body.", oldUrl);
+    const moved = { ...archived(snapshot("Intermediate", "Intermediate body.", newUrl)), id: recent.items[0].id };
+    const latest = { ...archived(snapshot("Orchards", "Orchards revision.", newUrl)), link: newUrl + "?utm_source=feed" };
+    const reused = { ...archived(snapshot("Shipping", "Shipping revision.", oldUrl)), id: "public-item:" + "4".repeat(64) };
+    const result = await discoverPublicReferences({ listPublicReferences: async () => [recent],
+      queryPublicReferenceItems: async () => ({ items: [moved, latest, reused], total: 3 }) },
+    "Orchards", ["Shipping"], null);
+    expect([...result.publicReads.values()].map(read => [read.itemUrl, read.text])).toEqual([
+      [latest.link, latest.content], [reused.link, reused.content],
+    ]);
+  });
+
   it("finds old articles outside recent feed previews and proposes distinct articles for different targets", async () => {
     const history = [archived(snapshot("SQLite backups", "SQLite backups preserve consistent snapshots.", "https://publisher.test/old-backup")),
       archived(snapshot("Postgres replication", "Postgres replication copies the WAL stream.", "https://publisher.test/old-replication"))];

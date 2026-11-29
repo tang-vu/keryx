@@ -273,10 +273,18 @@ function cosine(a: Vec, b: Vec): number {
   return Math.max(-1, Math.min(1, dot / denom));
 }
 
+// Each refresh parses new endpoint objects. Reuse only the vocabulary of the
+// captured listing, so changed metadata is visible as soon as the snapshot expires.
+const endpointKeywords = new WeakMap<ExternalEndpoint, Set<string>>();
+
 /** Keyword-overlap score (fallback when embeddings unavailable). */
 function keywordScore(q: Set<string>, e: ExternalEndpoint): number {
   if (q.size === 0) return 0;
-  const doc = tokens(`${e.name} ${e.description} ${e.category} ${e.resource}`);
+  let doc = endpointKeywords.get(e);
+  if (!doc) {
+    doc = tokens(`${e.name} ${e.description} ${e.category} ${e.resource}`);
+    endpointKeywords.set(e, doc);
+  }
   let hits = 0;
   for (const t of q) if (doc.has(t)) hits++;
   return hits / q.size;

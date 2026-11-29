@@ -68,6 +68,26 @@ describe("external marketplace selected-network metadata", () => {
     expect(state.marketplace).toHaveBeenCalledOnce();
   });
 
+  it("ranks new questions on a warm snapshot and picks up edited descriptions after refresh", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const items = marketplaceItems();
+    items[0].description = "coastal coastal tides";
+    items[1].description = "inland tides";
+    const response = () => ({ stdout: JSON.stringify({ data: { items } }) });
+    state.marketplace.mockImplementation(async () => response());
+    const { discoverExternalCandidates } = await import("./external-discovery");
+    const names = async (question: string) => (await discoverExternalCandidates(question, [])).map(c => c.name);
+    expect(await names("coastal")).toEqual([items[0].name]);
+    expect(await names("tides")).toEqual(items.map(item => item.name));
+    items[0].description = "inland";
+    items[1].description = "coastal";
+    expect(await names("coastal")).toEqual([items[0].name]);
+    clock.mockReturnValue(30 * 60_000);
+    expect(await names("coastal")).toEqual([items[1].name]);
+    expect(await names("tides")).toEqual([]);
+    expect(state.marketplace).toHaveBeenCalledTimes(2);
+  });
+
   it("does not probe when external discovery is disabled", async () => {
     state.config.externalDiscovery = false;
     const { discoverExternalCandidates } = await import("./external-discovery");
