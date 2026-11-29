@@ -50,12 +50,17 @@ PR classification checks the synthetic merged tree against its merge base,
 including deletions. Main always selects full acceptance. Its background runtime
 checks do not delay merging an accepted prose-only PR.
 
-The main workflow has independent checks, three Vitest file shards, integration,
+The main workflow has independent checks, four Vitest file shards, integration,
 source-browser and production-build/browser lanes. Each has its own checkout and
 installation, so mutable databases, compiler outputs and loopback ports do not
 race across jobs. Browser and compiled-production checks retain their original
 assertions and settings. Sharding changes test allocation, not test isolation or
 selection. Within a lane, dependent steps remain sequential.
+
+On [PR #974](https://github.com/tang-vu/keryx/actions/runs/45827891086),
+the three unit jobs took 587, 456 and 836 seconds. The fourth shard adds one
+runner installation and divides the same Vitest file set across four jobs.
+The aggregate waits for all four.
 
 The production job has three matrix members: `routes`, `ui` and `product`.
 The original serial workload first split into routes and UI after reaching its

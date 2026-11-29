@@ -84,6 +84,16 @@ test("gate dependency inventory stays aligned with the workflow", () => {
   for (const name of requiredJobs) assert(workflow.includes(`\n  ${name}:\n`), name);
 });
 
+test("the unit matrix runs every Vitest shard exactly once", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const job = workflow.split("\n  unit-tests:\n")[1].split("\n  integration:\n")[0];
+  const members = JSON.parse(job.match(/^        shard: (\[.*\])$/m)[1]);
+  const count = Number(job.match(/^        run: npm test -- --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1]);
+  assert(count > 0);
+  assert.deepEqual(members, Array.from({ length: count }, (_, i) => i + 1));
+  assert(job.includes("name: Unit tests (${{ matrix.shard }}/" + count + ")"));
+});
+
 test("production members keep independent cancellation and complete step selection", () => {
   const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const production = workflow.split("\n  production:\n")[1]?.split("\n  lint:\n")[0];
