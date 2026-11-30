@@ -111,7 +111,8 @@ test("production members keep independent cancellation and complete step selecti
     "Install Chromium for unit and browser checks", "Build (Next.js)"]);
   const selected = { routes: 0, ui: 0, product: 0 }, artifacts = new Set(), seen = new Set();
   const product = new Set(["Product discovery, pricing and support (built, offline, no research or payment)",
-    "Retain product and language preview phone/desktop screenshots"]);
+    "Retain product and language preview phone/desktop screenshots",
+    "Immutable cohort actual Next restart (reuse build, offline testnet)", "Retain immutable cohort rehearsal result"]);
   for (const block of steps.split(/(?=^      - (?:name|uses):)/m).filter(block => block.trim())) {
     const name = block.match(/^      - (?:name|uses): (.+)/)?.[1]; assert(name);
     assert(!seen.has(name), `${name} cannot run twice`); seen.add(name);
@@ -122,7 +123,7 @@ test("production members keep independent cancellation and complete step selecti
     assert.equal(conditions.length, 1, `${name} must run in exactly one known member`);
     const owner = conditions[0].match(/^(?:always\(\) && )?matrix\.lane == '(routes|ui|product)'$/)?.[1];
     assert(owner, `${name} has an unknown or permissive selector`); selected[owner]++;
-    if (owner === "product") assert(product.delete(name), `${name} must stay in its original member`);
+    if (owner === "product") assert(product.delete(name), `${name} is unexpected in the product member`);
     else assert(!product.has(name), `${name} must run only in the isolated product member`);
     if (block.includes("uses: actions/upload-artifact@v4")) {
       assert(conditions[0].startsWith("always() && "), `${name} must retain failure evidence`);
@@ -131,7 +132,6 @@ test("production members keep independent cancellation and complete step selecti
     }
   }
   assert.equal(common.size, 0, "all members retain every shared preparation step");
-  assert.equal(product.size, 0, "the product check and its failure screenshots must both remain scheduled");
-  assert.equal(selected.product, 2, "only the product check and its original artifact move");
+  assert.equal(product.size, 0, "the product browser and restart checks must retain both artifacts");
   assert(selected.routes > 0 && selected.ui > 0);
 });
