@@ -570,7 +570,7 @@ jobs:
         run: node --import tsx scripts/test-browser-report-comparison.mts --built
 
       - name: Immutable cohort actual Next restart (reuse build, offline testnet)
-        if: matrix.lane == 'routes'
+        if: matrix.lane == 'product'
         env:
           KERYX_RELEASE_REHEARSAL_RESULT: ${{ runner.temp }}/immutable-release-rehearsal.json
         run: node scripts/rehearse-built-release.mjs
@@ -617,7 +617,7 @@ jobs:
         run: node --import tsx scripts/test-browser-research-evidence-audit.mts
 
       - name: Retain immutable cohort rehearsal result
-        if: always() && matrix.lane == 'routes'
+        if: always() && matrix.lane == 'product'
         uses: actions/upload-artifact@v4
         with:
           name: immutable-release-rehearsal-${{ github.sha }}

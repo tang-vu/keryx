@@ -74,8 +74,10 @@ Next build. The existing checks and artifact payloads run once in their assigned
 member; shared setup and the build run in all three. The extra installation/build
 is the cost of removing product discovery from the serial UI workload. Test
 commands, fixture settings, artifact names and retention policies keep their
-existing behavior. Only the product browser check and its screenshot retention
-move to the product member.
+existing behavior. In [PR #976](https://github.com/tang-vu/keryx/actions/runs/46283427654),
+the routes member took 797 seconds and product took 495 seconds. The immutable
+restart rehearsal accounted for 146 seconds on routes. It now runs against the
+product member's own build and uploads its result from that runner.
 
 All production members retain the 30-minute limit. Their PR cancellation keys
 include the member name, so they cannot cancel or serialize each other. Fail-fast
