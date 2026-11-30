@@ -62,6 +62,7 @@ export function buildEvidenceLedger(input: {
   supplementalCapability?: SupplementalSpanCapability;
 }): EvidenceLedger {
   const byMarker = new Map(input.gathered.map((g) => [g.marker, g]));
+  const normalizedSources = new Map<string, string>();
   const answerMarkers = extractAnswerMarkers(input.answer);
   const declared = new Set(
     input.declaredMarkers.filter((marker) => byMarker.has(marker)),
@@ -80,7 +81,7 @@ export function buildEvidenceLedger(input: {
       claimIndex < 0 ||
       claimIndex >= input.subClaims.length ||
       !source ||
-      !quoteOccursInSource(quote, source.text) ||
+      !quoteOccursInSource(quote, source.text, normalizedSources) ||
       !isCompleteEvidenceSpan(source, quote, proposal.quoteSpan, input.supplementalCapability) ||
       discussionDoesNotMeetDocumentRequest(input.question ?? "", source.itemUrl, input.subClaims[claimIndex]) ||
       (requestedPublisher !== undefined && publisherSourceMismatch(requestedPublisher, source.itemUrl))
@@ -195,7 +196,7 @@ export function removeUnsupportedCitationMarkers(
   );
 }
 
-function quoteOccursInSource(quote: string, source: string): boolean {
+function quoteOccursInSource(quote: string, source: string, normalizedSources: Map<string, string>): boolean {
   // UI/receipt/export projections bound the stored excerpt, not only its normalized form.
   // Whitespace normalization must not admit a larger raw excerpt or an unexportable reward.
   if (quote.length > MAX_QUOTE_LENGTH) return false;
@@ -206,7 +207,12 @@ function quoteOccursInSource(quote: string, source: string): boolean {
   ) {
     return false;
   }
-  return normalize(source).includes(normalizedQuote);
+  let normalized = normalizedSources.get(source);
+  if (normalized === undefined) {
+    normalized = normalize(source);
+    normalizedSources.set(source, normalized);
+  }
+  return normalized.includes(normalizedQuote);
 }
 
 function normalize(value: string): string {

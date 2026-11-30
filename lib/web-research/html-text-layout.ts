@@ -10,7 +10,9 @@ export interface HtmlTextLayout {
   preformatted: readonly TextRegion[];
   headings: readonly TextRegion[];
 }
-const observed = new WeakSet<HtmlTextLayout>();
+// null marks a newly observed layout. Remember the exact text only after the
+// frozen clone itself has passed validation at its first use.
+const observed = new WeakMap<HtmlTextLayout, string | null>();
 
 /** Recheck at consumption too: a copied layout must not survive a changed body.
  * Browser-safe hashing keeps quote validation independent of Node-only extraction.
@@ -43,10 +45,16 @@ export function observeHtmlTextLayout(text: string, value: unknown): HtmlTextLay
   const clone = Object.freeze({ format: value.format, textCharacters: value.textCharacters, textSha256: value.textSha256, limited: value.limited,
     preformatted: Object.freeze(value.preformatted.map(region => Object.freeze({ start: region.start, end: region.end }))),
     headings: Object.freeze(value.headings.map(region => Object.freeze({ start: region.start, end: region.end }))) });
-  observed.add(clone);
+  observed.set(clone, null);
   return clone;
 }
 
 export function observedHtmlTextLayout(text: string, value: HtmlTextLayout | undefined): HtmlTextLayout | undefined {
-  return value && observed.has(value) && validHtmlTextLayout(text, value) ? value : undefined;
+  if (!value) return undefined;
+  const verifiedText = observed.get(value);
+  if (verifiedText === undefined) return undefined;
+  if (verifiedText === text) return value;
+  if (!validHtmlTextLayout(text, value)) return undefined;
+  observed.set(value, text);
+  return value;
 }
