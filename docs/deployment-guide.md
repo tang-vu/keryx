@@ -16,6 +16,27 @@ install reconciliation cron or select a legacy launcher. The provisioning,
 stop-before-build and backup details below describe retained tooling; they do not
 establish a qualified prepared cutover or the active mainnet configuration.
 
+### Server 1 after the acknowledged PostgreSQL cutover
+
+For a successor to the installed public-policy extension, use the host-local
+`npm run redeploy -- --activate-native-successor` entry in the inspected
+candidate. Its seven arguments are the original roles path and digest, renewal
+authorization path and digest, candidate preparation digest, and successor
+roles path and digest. The operator creates protected successor review and
+acceptance files for the exact released artifact. The prior receipt continues
+to identify the original database cutover. The current environment, public
+policy, signer, database identity and lifetime accounting must pass the original
+boot admission. The successor preserves both process definitions except for
+their immutable source paths and commit.
+
+Append `--verify-predecessor` while the original roles serve to exercise the
+candidate admission read-only. Retain financial and pending originals, recovery
+backups and the previous boot unit. After the independent maintenance window
+and verified graceful drain, retire the two stopped definitions, install the
+exact successor boot command and activate once. Verify both roles, financial
+originals and loopback routes before clearing the owned window and checking
+public delivery. A failed preflight keeps the predecessor serving.
+
 ## Topology
 - **VPS** (`root@`, app at `/root/keryx`) runs the Next.js app under **pm2** (process `keryx`, port **3939**).
 - **Cloudflare named tunnel** maps `https://keryx.cc` → `http://localhost:3939` on the VPS (already configured).

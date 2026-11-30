@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { REVIEWED_CONTROLS, TRANSPORT_CONTROLS, redeployEnvironment, runRedeploy, runRedeployCommand } from './redeploy.mjs';
+import { REVIEWED_CONTROLS, TRANSPORT_CONTROLS, redeployEnvironment, nativeSuccessorCommand, runRedeploy, runRedeployCommand } from './redeploy.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const reviewed = {
@@ -103,4 +103,18 @@ test('mainnet public compilation is one explicit keyless preparation option, not
   for (const suffix of [['arc'], ['--mainnet-public-build', '--mainnet-public-build'], ['--runtime-env=/funded']])
     await assert.rejects(runRedeployCommand([...args, ...suffix], seams));
   assert.equal(calls.length, 2);
+});
+
+test('native successor uses a serialized, host-local immutable controller and fixed protected inputs', () => {
+  const prefix = '/root/.local/share/keryx-private-release-archives/';
+  const entry = '/root/.local/share/keryx-releases/'+'d'.repeat(40)+'/source/scripts/redeploy.mjs';
+  const sha='a'.repeat(64);
+  const args=[prefix+'prior/roles.json',sha,prefix+'policy/authorization.json',sha,sha,prefix+'next/roles.json',sha];
+  const command=nativeSuccessorCommand([...args,'--verify-predecessor'],entry);
+  assert(command.includes('--env-file=/root/keryx/.env.local'));
+  assert(command.includes(entry.replace('redeploy.mjs','postgres/server1-native-bootstrap.mts')));
+  assert.deepEqual(command.slice(-4),['--successor',args[5],sha,'--verify-predecessor']);
+  assert.throws(()=>nativeSuccessorCommand(args,'/tmp/redeploy.mjs'));
+  assert.throws(()=>nativeSuccessorCommand([...args,'--start-anything'],entry));
+  assert.throws(()=>nativeSuccessorCommand(['../elsewhere',...args.slice(1)],entry));
 });

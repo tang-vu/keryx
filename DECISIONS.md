@@ -1,5 +1,15 @@
 # Keryx — Decision Log
 
+## Admit a new application over the existing native PostgreSQL installation - 2026-11-30
+
+Server 1 retains the original migration receipt and the expiry authorization for
+the installed public roles. A separate protected review binds a successor's
+immutable build, role definitions and environment to those originals. Startup
+verifies the original database identity, signer, live accounting and finite
+policy, then starts only the reviewed web and A2A roles. The operator can exercise
+the same admission while the predecessor serves. The release changes neither
+financial limits nor the policy expiry and performs no data migration.
+
 ## Await hosted storage authority before local signing checks - 2026-11-15
 
 Hosted public/private policy acquisition now awaits the selected facade's genuine
