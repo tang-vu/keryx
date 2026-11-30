@@ -255,42 +255,44 @@ export class HeuristicEngine implements ReasoningEngine {
     const lines: string[] = [];
     const claims = input.subClaims.length ? input.subClaims : [input.question];
 
-    for (let claimIndex = 0; claimIndex < claims.length; claimIndex++) {
-      const claim = claims[claimIndex]!;
-      const ct = tokenize(claim);
-      const exactTargets = targetArxivIds(claim);
-      let bestScore = 0;
-      let bestExcerpts: { score: number; sentence: string; marker: string; span: EvidenceSpan }[] = [];
-      for (const g of input.gathered) {
-        const observedArxivId = arxivDocumentId(g.itemUrl ?? "");
-        if (exactTargets.length && (!observedArxivId || !exactTargets.includes(observedArxivId))) continue;
-        for (const span of completeEvidenceSpans(g)) {
-          const s = g.text.slice(span.start, span.end);
-          const score = overlap(ct, tokenize(s));
+    type Excerpt = { score: number; sentence: string; marker: string; span: EvidenceSpan };
+    const targets = claims.map(claim => ({
+      terms: tokenize(claim), exactIds: targetArxivIds(claim), excerpts: [] as Excerpt[],
+    }));
+    for (const source of input.gathered) {
+      const documentId = arxivDocumentId(source.itemUrl ?? "");
+      const eligible = targets.filter(target => !target.exactIds.length || (documentId && target.exactIds.includes(documentId)));
+      if (!eligible.length) continue;
+      for (const span of completeEvidenceSpans(source)) {
+        const sentence = source.text.slice(span.start, span.end);
+        const terms = tokenize(sentence);
+        for (const target of eligible) {
+          const score = overlap(target.terms, terms);
+          const bestScore = target.excerpts[0]?.score ?? 0;
           if (score > bestScore) {
-            bestScore = score;
-            bestExcerpts = [{ score, sentence: s, marker: g.marker, span }];
-          } else if (score > 0 && score === bestScore && bestExcerpts.length < 2 &&
-            !bestExcerpts.some(excerpt => excerpt.marker === g.marker)) {
-            // Preserve a bounded counterpart instead of resolving an equal match
-            // by gather order alone. This does not detect or resolve a conflict.
-            bestExcerpts.push({ score, sentence: s, marker: g.marker, span });
+            target.excerpts = [{ score, sentence, marker: source.marker, span }];
+          } else if (score > 0 && score === bestScore && target.excerpts.length < 2 &&
+              !target.excerpts.some(excerpt => excerpt.marker === source.marker)) {
+            // Keep a bounded counterpart on ties, in the original gather order.
+            target.excerpts.push({ score, sentence, marker: source.marker, span });
           }
         }
       }
-      for (const excerpt of bestExcerpts) {
+    }
+    for (const [claimIndex, target] of targets.entries()) {
+      for (const excerpt of target.excerpts) {
         cited.add(excerpt.marker);
         lines.push(`${excerpt.sentence} [${excerpt.marker}]`);
         evidence.push({
           claimIndex,
           marker: excerpt.marker,
           quote: excerpt.sentence,
-          quoteSpan: excerpt.span,
+          quoteSpan: { ...excerpt.span },
           support: round(excerpt.score),
         });
       }
     }
-    const versionBound = claims.some(claim => targetArxivIds(claim).length > 0);
+    const versionBound = targets.some(target => target.exactIds.length > 0);
     const answer = lines.length
       ? lines.join(" ")
       : versionBound ? "No excerpt was selected for these requested document versions."
