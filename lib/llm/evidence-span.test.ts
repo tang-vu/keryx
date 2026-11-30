@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { completeEvidenceSpans, isCompleteEvidenceSpan } from "./evidence-span";
+import { extractHtml } from "../web-research/html-reader";
+import { gatheredArticle } from "../web-research/article-reader";
 import { HeuristicEngine } from "./heuristic-engine";
 import type { GatheredContent } from "./reasoning-engine";
 
@@ -58,6 +60,62 @@ describe("complete source-bound evidence spans", () => {
     const original = { ...source(text), webProvenance: { retrievedAt: "2026-10-05T00:00:00Z", publisherGroup: "example.test",
       normalizedBodyHash: "synthetic", extraction: "html" as const, truncated: true } };
     expect(completeEvidenceSpans(original)).toEqual([{ start: 0, end: "The earlier sentence is complete.".length }]);
+  });
+
+  it("keeps validation independent of edits to returned offsets and changes around the quote", () => {
+    const quote = "Allowed on weekends.";
+    const original = source("Closed. " + quote);
+    const span = { start: 8, end: original.text.length };
+    const returned = completeEvidenceSpans(original);
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
+    expect(returned).toEqual([span]);
+    returned[0].start = 0;
+    returned.pop();
+    expect(completeEvidenceSpans(original)).toContainEqual(span);
+    original.text = "Unless: " + quote;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    expect(completeEvidenceSpans(original)).toEqual(completeEvidenceSpans(source(original.text)));
+  });
+
+  it("rechecks extraction and its cut flag on the same source object", () => {
+    const quote = "The statement spans\na physical line.";
+    const original = source(quote);
+    original.webProvenance = { retrievedAt: "2026-10-05T00:00:00Z", publisherGroup: "example.test",
+      normalizedBodyHash: "synthetic", extraction: "pdf", truncated: false };
+    const span = { start: 0, end: quote.length };
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
+    original.webProvenance.extraction = "text";
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    original.webProvenance.extraction = "pdf";
+    original.webProvenance.truncated = true;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    original.webProvenance.truncated = false;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
+  });
+
+  it("rechecks the observed HTML layout and content version on the same source", async () => {
+    const quote = "The statement spans\na physical line.";
+    const html = `<main><pre>${quote}</pre><p>${"Additional background for the reader. ".repeat(30)}</p></main>`;
+    const original = gatheredArticle("fixture", await extractHtml(html, "https://example.com/document"));
+    const start = original.text.indexOf(quote);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const span = { start, end: start + quote.length };
+    const layout = original.htmlTextLayout!;
+    const version = original.contentVersion;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
+    original.contentVersion = "changed";
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    original.contentVersion = version;
+    original.htmlTextLayout = { ...layout };
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    original.htmlTextLayout = layout;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
+    const text = original.text;
+    original.text = text.replace("Additional", "Unverified");
+    expect(original.text.length).toBe(text.length);
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(false);
+    original.text = text;
+    expect(isCompleteEvidenceSpan(original, quote, span)).toBe(true);
   });
 
   it("does not scan beyond 200k or treat a scan-cut final fragment as complete", () => {
