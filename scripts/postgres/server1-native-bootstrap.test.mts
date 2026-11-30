@@ -26,7 +26,7 @@ vi.mock('node:child_process',()=>({execFileSync:(_bin:string,args:string[])=>{
  if(_bin.endsWith('/pg_isready')){r.readyCalls++;if(r.readyFailures-->0)throw {status:1};return '';}
  if(args.includes('keryx-private-worker.service'))return `ActiveState=${r.privateActive?'active':'inactive'}\nUnitFileState=disabled\n`;
  if(args.includes('postgresql@17-keryx.service'))return 'ActiveState=active\nMainPID=42\nUser=postgres\nGroup=root\n';
- r.pm2Calls.push([...args]);if(args[0]==='jlist')return JSON.stringify(r.rows);if(args[0]==='start'){r.rows=r.roles.apps.map((a:any,i:number)=>({name:a.name,pid:100+i,pm2_env:{status:'online',pm_exec_path:a.script,pm_cwd:a.cwd,exec_interpreter:a.interpreter,args:a.args,autorestart:a.autorestart,kill_timeout:a.kill_timeout}}));}return '';
+ r.pm2Calls.push([...args]);if(args[0]==='jlist')return JSON.stringify(r.rows);if(args[0]==='start'){const selected=renewalFixture.documents.get(args[1])?.value??r.roles;r.rows=selected.apps.map((a:any,i:number)=>({name:a.name,pid:100+i,pm2_env:{status:'online',pm_exec_path:a.script,pm_cwd:a.cwd,exec_interpreter:a.interpreter,args:a.args,autorestart:a.autorestart,kill_timeout:a.kill_timeout}}));}return '';
 }}));
 vi.mock('viem/accounts',()=>({privateKeyToAddress:()=>r.signer}));
 vi.mock('../../lib/config',()=>({config:{get profile(){return {name:'arc'};},get baseUrl(){return r.base;},networkId:'eip155:5042'}}));
@@ -47,7 +47,11 @@ vi.mock('./server1-public-policy-renewal.mts',()=>({verifyPublicPolicyExtension:
 }}));
 vi.mock('../redeploy-reviewed-roles.mjs',()=>({
  SERVER1_NATIVE_RELEASE:{sourceCommit:'3654cf66bd3541a90d9c621eb72d57556e306dd6',manifest:'/root/.local/share/keryx-mainnet-runtime/production-v2/storage.json',publicPolicySha256:'c70be6ac6ca452b15ef1a8caac96654aa181a025ed0638b8e138569c7b62f422'},
- releaseSource:(value:string)=>'/root/.local/share/keryx-releases/'+value+'/source',readReviewedRoles:()=>r.roles,
+ releaseSource:(value:string)=>'/root/.local/share/keryx-releases/'+value+'/source',readReviewedRoles:(file:string, digest:string)=>{
+  if(file===rolesFile) return r.roles;
+  const d=renewalFixture.documents.get(file);if(d?.digest!==digest)throw Error('unauthorized roles');return d.value;
+ },
+ reviewedPublicBuildProfileSha256:()=> '1'.repeat(64), reviewedPrivateHeaderDigest:()=> '2'.repeat(64), verifyReleaseSourcePaths:()=>{},
  verifyReleaseReview:(_binding:unknown,_read:unknown,_artifact:unknown,_headers:unknown,phase:string)=>{renewalFixture.releasePhases.push(phase);return r.review;},
  readProtectedDeploymentJson:(file:string,digest:string)=>{const d=renewalFixture.documents.get(file);if(!d || d.digest!==digest)throw Error('unreviewed document');return d.value;},
  nativeReleaseFiles:()=>({environment:'/root/.local/share/native-release/runtime.env',cutover:'/root/.local/share/native-release/native-cutover.json'}),
@@ -89,6 +93,55 @@ describe('server1 native public bootstrap dependency recordings',()=>{
   renewalFixture.documents.set('/root/.local/share/native-release/native-cutover.json',{digest:r.review.nativeStorage.cutoverReceiptSha256,value:{}});
   return {authorizationFile,authorizationSha256,controllerPreparationSha256:preparationSha256};
  }
+ function recordedSuccessor(){
+  r.artifact.tree='f'.repeat(40);r.artifact.artifactDigest='a'.repeat(64);
+  r.artifact.sourceManifestSha256='3'.repeat(64);r.artifact.artifactInspectionSha256='4'.repeat(64);
+  const renewal=recordedRenewal(), target=renewalFixture.controllerCommit;
+  const put=(file:string,value:unknown)=>{
+   const bytes=Buffer.from(JSON.stringify(value)),digest=createHash('sha256').update(bytes).digest('hex');
+   r.files.set(file,bytes);renewalFixture.documents.set(file,{digest,value});return digest;
+  };
+  const dir='/root/.local/share/successor', file=dir+'/roles.json', review=dir+'/review.json';
+  const prep=renewalFixture.documents.get('/root/.local/share/keryx-releases/'+target+'/preparation.json')!.value;
+  prep.checks.publicBuildSettings={network:'arc',forceOffline:false,mainnetPublicConfigSha256:'1'.repeat(64),privateRunHeadersSha256:'2'.repeat(64)};
+  const evidence=put(dir+'/acceptance.json',{format:'keryx-server1-native-successor-acceptance-v1',commit:target,predecessorCommit:commit,tree:prep.tree,mainCiRun:41,preparationRun:42});
+  const grant={format:'keryx-server1-native-successor-v1',predecessorCommit:commit,predecessorRolesSha256:'a'.repeat(64),
+   renewalAuthorizationSha256:renewal.authorizationSha256,policySha256:r.env.KERYX_MAINNET_TREASURY_POLICY_DIGEST,
+   commit:target,tree:prep.tree,buildId:prep.buildId,artifactDigest:prep.artifactDigest,storageIdentityDigest:r.identityDigest,
+   runtimeEnvironmentSha256:r.roles.release.runtimeEnvironmentSha256,preparationSha256:renewal.controllerPreparationSha256,acceptanceEvidenceSha256:evidence};
+  r.roles.apps.forEach((app:any)=>{app.args=['KERYX_COMMIT='+commit,'/root/.local/share/keryx-releases/'+commit+'/source/app'];});
+  const next={apps:r.roles.apps.map((app:any)=>({...app,args:app.args.map((v:string)=>v.replace(commit,target))})),release:{
+   ...r.roles.release,commit:target,sourceManifestSha256:prep.sourceManifestSha256,artifactInspectionSha256:prep.artifactInspectionSha256,
+   preparationSha256:renewal.controllerPreparationSha256,compatibilityReviewFile:review,compatibilityReviewSha256:put(review,grant)}};
+  const successor={rolesFile:file,rolesSha256:put(file,next),observePredecessor:false};
+  return {renewal,successor,next};
+ }
+ it('starts the inspected successor only after original custody, migration receipt and accounting pass',async()=>{
+  const {renewal,successor}=recordedSuccessor();
+  await expect(bootstrapServer1NativeRoles(rolesFile,'a'.repeat(64),false,renewal,successor))
+   .resolves.toMatchObject({commit:renewalFixture.controllerCommit,predecessorCommit:commit,rolesStarted:true,financialPolicyChanged:false,newFunding:false});
+  expect(r.accountingCalls).toBe(1);expect(r.steps).toContain('historical receipt');
+  expect(r.pm2Calls).toContainEqual(['start',successor.rolesFile]);
+ });
+ it('preflights the running original without starting or saving a writer',async()=>{
+  const {renewal,successor}=recordedSuccessor();successor.observePredecessor=true;
+  r.rows=r.roles.apps.map((app:any,i:number)=>({name:app.name,pid:40+i,pm2_env:{status:'online',pm_exec_path:app.script,
+   pm_cwd:app.cwd,exec_interpreter:app.interpreter,autorestart:app.autorestart,kill_timeout:app.kill_timeout,args:app.args}}));
+  await expect(bootstrapServer1NativeRoles(rolesFile,'a'.repeat(64),true,renewal,successor))
+   .resolves.toMatchObject({verifyOnly:true,rolesStarted:false,observedPredecessor:true});
+  expect(r.pm2Calls).toEqual([['jlist']]);
+ });
+ it.each(['historical receipt','retained spend','roles','runtime environment','expired policy','missing live predecessor'])('refuses successor before starting a role when %s is invalid',async(kind)=>{
+  const {renewal,successor,next}=recordedSuccessor();
+  if(kind==='historical receipt')renewalFixture.receiptValid=false;
+  if(kind==='retained spend')renewalFixture.retainedMicroUsdc='100001';
+  if(kind==='roles')next.apps[0].autorestart=true;
+  if(kind==='runtime environment')next.release.runtimeEnvironmentSha256='9'.repeat(64);
+  if(kind==='expired policy')r.expired=true;
+  if(kind==='missing live predecessor')successor.observePredecessor=true;
+  await expect(bootstrapServer1NativeRoles(rolesFile,'a'.repeat(64),successor.observePredecessor,renewal,successor)).rejects.toThrow();
+  expect(r.pm2Calls.some(a=>a[0]==='start'||a[0]==='save')).toBe(false);
+ });
  it('starts only after the reviewed controller, original cutover, expiry and signer accounting pass',async()=>{
   const renewal=recordedRenewal();
   await expect(bootstrapServer1NativeRoles(rolesFile,'a'.repeat(64),false,renewal)).resolves.toMatchObject({rolesStarted:true,financialPolicyChanged:true,newFunding:false});

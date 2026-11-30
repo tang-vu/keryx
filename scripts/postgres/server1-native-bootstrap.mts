@@ -15,9 +15,11 @@ import { configuredHostedTreasuryPolicy, hostedTreasuryPolicyDigest } from '../.
 import { applicationStorageIdentity, assertApplicationStorageCurrentLocal, closeReadonlyApplicationStorage, createReadonlyApplicationStorage } from '../../lib/db/application-storage';
 import { readRuntimeStorageDeployment } from '../../lib/db/runtime-storage-config';
 import { storageIdentityDigest, type StorageIdentity } from '../../lib/db/storage-identity';
-import { nativeReleaseFiles, readProtectedDeploymentJson, readReviewedRoles, releaseSource, SERVER1_NATIVE_RELEASE, verifyNativeCutoverReceipt, verifyReleaseReview } from '../redeploy-reviewed-roles.mjs';
+import { nativeReleaseFiles, readProtectedDeploymentJson, readReviewedRoles, releaseSource, reviewedPrivateHeaderDigest, reviewedPublicBuildProfileSha256, verifyReleaseSourcePaths, SERVER1_NATIVE_RELEASE, verifyNativeCutoverReceipt, verifyReleaseReview } from '../redeploy-reviewed-roles.mjs';
 import { verifyImmutableArtifact } from '../immutable-release-staging.mjs';
 import { verifyPublicPolicyExtension } from './server1-public-policy-renewal.mts';
+
+import { verifySuccessorApps, verifySuccessorReview } from "./server1-native-successor.mts";
 
 const root='/root/keryx-migration',environment='/root/keryx/.env.local';
 const transferSha='e9212277066c6774ea5959914823ce59125892ed1da9706725a50597e56ddb68';
@@ -85,6 +87,8 @@ async function waitForPostgres(frame:()=>unknown){
 
 type Renewal = { authorizationFile: string; authorizationSha256: string; controllerPreparationSha256: string };
 
+type Successor = { rolesFile: string; rolesSha256: string; observePredecessor: boolean };
+
 function verifyRenewalController(entry: string, preparationSha256: string) {
  const match = /^\/root\/\.local\/share\/keryx-releases\/([a-f0-9]{40})\/source\/scripts\/postgres\/server1-native-bootstrap\.mts$/.exec(entry);
  if (!match) refuse();
@@ -107,14 +111,19 @@ function verifyRenewalController(entry: string, preparationSha256: string) {
  for (const key of ['commit', 'tree', 'buildId', 'artifactDigest', 'sourceManifestSha256']) {
   assert.equal(artifact[key], preparation[key]);
  }
- return commit;
+ return {commit, preparation, artifact};
 }
 
 /** Both entry points bind protected operator files and run native admission
  * before starting the reviewed web and worker. Renewal requires a cold start. */
-export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:string,verifyOnly:boolean,renewal?:Renewal){
- if((arguments.length!==3 && !(arguments.length===4 && renewal))||typeof rolesFile!=='string'||typeof rolesSha256!=='string'||typeof verifyOnly!=='boolean')refuse();
+export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:string,verifyOnly:boolean,renewal?:Renewal,successor?:Successor){
+ if((arguments.length!==3 && !(arguments.length===4 && renewal) && !(arguments.length===5 && renewal && successor))||typeof rolesFile!=='string'||typeof rolesSha256!=='string'||typeof verifyOnly!=='boolean')refuse();
  if(!/^\/root\/\.local\/share\/[a-zA-Z0-9_./-]+\.json$/.test(rolesFile)||resolve(rolesFile)!==rolesFile||!/^[a-f0-9]{64}$/.test(rolesSha256))refuse();
+ if (successor) {
+  assert(renewal && (!successor.observePredecessor || verifyOnly));
+  assert.deepEqual(Object.keys(successor).sort(), ['observePredecessor','rolesFile','rolesSha256']);
+  assert(typeof successor.observePredecessor === 'boolean');
+ }
  assert.equal(process.platform,'linux');assert.equal(process.getuid!(),0);assert.equal(process.version,'v24.22.1');assert.equal(process.cwd(),'/root/keryx');
  const held:Array<ReturnType<typeof heldFile>>=[];let db:Awaited<ReturnType<typeof createReadonlyApplicationStorage>>=undefined;let identity:Readonly<StorageIdentity>|undefined;
  let accepted:unknown,failure:unknown;const cleanup:string[]=[];
@@ -129,9 +138,11 @@ export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:s
   assert.notEqual(binding.commit,SERVER1_NATIVE_RELEASE.sourceCommit);
   const entry = fileURLToPath(import.meta.url);
   let policySha256: string = SERVER1_NATIVE_RELEASE.publicPolicySha256;
+  let controller: ReturnType<typeof verifyRenewalController> | undefined;
   if (renewal) {
    assert.deepEqual(Object.keys(renewal).sort(), ['authorizationFile','authorizationSha256','controllerPreparationSha256']);
-   assert.notEqual(verifyRenewalController(entry, renewal.controllerPreparationSha256), binding.commit);
+   controller = verifyRenewalController(entry, renewal.controllerPreparationSha256);
+   assert.notEqual(controller.commit, binding.commit);
    const authorization = readProtectedDeploymentJson(renewal.authorizationFile, renewal.authorizationSha256);
    const pin = heldFile(renewal.authorizationFile, 65536); held.push(pin);
    assert.equal(sha(pin.bytes), renewal.authorizationSha256);
@@ -158,6 +169,44 @@ export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:s
    return r;
   };
   const review=checkRelease();
+  const next = successor ? readReviewedRoles(successor.rolesFile, successor.rolesSha256) : undefined;
+  const startRoles = next ?? roles;
+  if (successor) {
+   assert(renewal && controller && next?.release);
+   const target = next.release;
+   assert.equal(target.commit, controller.commit);
+   assert.equal(target.preparationSha256, renewal.controllerPreparationSha256);
+   assert.equal(target.sourceManifestSha256, controller.preparation.sourceManifestSha256);
+   assert.equal(target.artifactInspectionSha256, controller.preparation.artifactInspectionSha256);
+   assert.equal(target.runtimeEnvironmentSha256, sha(env.bytes));
+   assert(!target.artifactReuseFile && !target.artifactReuseSha256);
+   const build = controller.preparation.checks.publicBuildSettings;
+   assert.equal(build.network, 'arc'); assert.equal(build.forceOffline, false);
+   assert.equal(build.mainnetPublicConfigSha256, reviewedPublicBuildProfileSha256(env.bytes));
+   assert.equal(build.privateRunHeadersSha256, reviewedPrivateHeaderDigest(releaseSource(target.commit)));
+   verifyReleaseSourcePaths(releaseSource(target.commit));
+   verifySuccessorApps(roles.apps, next.apps, binding.commit, target.commit);
+   const grant = readProtectedDeploymentJson(target.compatibilityReviewFile, target.compatibilityReviewSha256);
+   const evidence = readProtectedDeploymentJson(dirname(target.compatibilityReviewFile)+'/acceptance.json', grant.acceptanceEvidenceSha256);
+   assert.equal(evidence.format, 'keryx-server1-native-successor-acceptance-v1');
+   assert.equal(evidence.commit, target.commit);
+   assert.equal(evidence.tree, controller.artifact.tree);
+   assert.equal(evidence.predecessorCommit, binding.commit);
+   for (const id of [evidence.mainCiRun, evidence.preparationRun]) assert(Number.isSafeInteger(id) && id > 0);
+   verifySuccessorReview(grant, {
+    predecessorCommit:binding.commit, predecessorRolesSha256:rolesSha256,
+    renewalAuthorizationSha256:renewal.authorizationSha256, policySha256,
+    commit:target.commit, tree:controller.artifact.tree, buildId:controller.artifact.buildId,
+    artifactDigest:controller.artifact.artifactDigest, storageIdentityDigest:review.storageIdentityDigest,
+    runtimeEnvironmentSha256:sha(env.bytes), preparationSha256:target.preparationSha256,
+    acceptanceEvidenceSha256:grant.acceptanceEvidenceSha256,
+   });
+   for (const [file, digest] of [[successor.rolesFile, successor.rolesSha256],
+     [target.compatibilityReviewFile, target.compatibilityReviewSha256],
+     [dirname(target.compatibilityReviewFile)+'/acceptance.json', grant.acceptanceEvidenceSha256]]) {
+    const pin = heldFile(file, 65536); held.push(pin); assert.equal(sha(pin.bytes), digest);
+   }
+  }
   const deployment=readRuntimeStorageDeployment();assert.equal(deployment.backend.kind,'postgres');assert.equal(process.env.KERYX_STORAGE_MANIFEST,SERVER1_NATIVE_RELEASE.manifest);
   const selection=canonicalJson(deployment),profile=canonicalJson({profile:config.profile,baseUrl:config.baseUrl,network:config.networkId});
   const key=process.env.KERYX_MAINNET_TREASURY_PRIVATE_KEY;assert(typeof key==='string'&&/^0x[a-fA-F0-9]{64}$/.test(key));const signer=privateKeyToAddress(key as `0x${string}`).toLowerCase();
@@ -185,11 +234,22 @@ export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:s
   }finally{if(db)await closeReadonlyApplicationStorage(db);}
   // The reader is terminal now. Narrow only protected files/current public
   // policy after the last await; never use a retired facade as a fresh proof.
-  frame();let rows=observedRoles(roles,verifyOnly);frame();let started=false;
-  if (renewal) assert.equal(rows.length, 0);
-  if(!verifyOnly&&rows.length===0){frame();pm2(['start',rolesFile]);started=true;frame();rows=observedRoles(roles,false);assert.equal(rows.length,2);}
+  frame();
+  let rows=observedRoles(successor?.observePredecessor ? roles : startRoles, successor ? false : verifyOnly);
+  frame();
+  let started=false;
+  if (successor?.observePredecessor) assert.equal(rows.length, 2);
+  else if (renewal && !successor) assert.equal(rows.length, 0);
+  if(!verifyOnly&&rows.length===0){
+   frame();pm2(['start',successor?.rolesFile ?? rolesFile]);started=true;
+   frame();rows=observedRoles(startRoles,false);assert.equal(rows.length,2);
+  }
   if(!verifyOnly){frame();pm2(['save']);frame();}
-  accepted={format:'keryx-server1-native-public-boot-v1',accepted:true,verifyOnly,commit:binding.commit,buildId:artifact.buildId,identityDigest:review.storageIdentityDigest,policySha256,policyExpiry:new Date(frame()!.expiresAtSeconds*1000).toISOString(),rolesStarted:started,sourceTransferPreserved:true,privateWorkerInactive:true,financialPolicyChanged:!!renewal,newFunding:false};
+  accepted={format:'keryx-server1-native-public-boot-v1',accepted:true,verifyOnly,commit:startRoles.release.commit,
+   buildId:successor ? controller!.artifact.buildId : artifact.buildId,identityDigest:review.storageIdentityDigest,policySha256,
+   policyExpiry:new Date(frame()!.expiresAtSeconds*1000).toISOString(),rolesStarted:started,sourceTransferPreserved:true,
+   privateWorkerInactive:true,financialPolicyChanged:!!renewal && !successor,newFunding:false,
+   ...(successor ? {predecessorCommit:binding.commit,observedPredecessor:successor.observePredecessor}: {})};
  }catch(error){failure=error;}
  for(const pin of held)try{pin.close();}catch{cleanup.push('descriptor');}
  if(failure||cleanup.length)throw new Error('Server1 native public boot refused');
@@ -197,10 +257,16 @@ export async function bootstrapServer1NativeRoles(rolesFile:string,rolesSha256:s
 }
 if(typeof import.meta.url==='string'&&process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const args=process.argv.slice(2);
- const verifyOnly = args.at(-1) === '--verify-only';
+ const observePredecessor = args.at(-1) === '--verify-predecessor';
+ const verifyOnly = observePredecessor || args.at(-1) === '--verify-only';
  if (verifyOnly) args.pop();
  let boot: ReturnType<typeof bootstrapServer1NativeRoles> | undefined;
- if (args.length === 2) boot = bootstrapServer1NativeRoles(args[0], args[1], verifyOnly);
+ if (args.length === 9 && args[2] === '--policy-renewal' && args[6] === '--successor') {
+  boot = bootstrapServer1NativeRoles(args[0], args[1], verifyOnly,
+   {authorizationFile:args[3], authorizationSha256:args[4], controllerPreparationSha256:args[5]},
+   {rolesFile:args[7], rolesSha256:args[8], observePredecessor});
+ } else if (observePredecessor) process.exitCode = 1;
+ else if (args.length === 2) boot = bootstrapServer1NativeRoles(args[0], args[1], verifyOnly);
  else if (args.length === 6 && args[2] === '--policy-renewal') {
   boot = bootstrapServer1NativeRoles(args[0],args[1],verifyOnly,{authorizationFile:args[3],authorizationSha256:args[4],controllerPreparationSha256:args[5]});
  }

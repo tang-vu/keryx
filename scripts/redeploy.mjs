@@ -56,8 +56,32 @@ export async function runRedeploy(environment = process.env, launch = spawn, pro
     child.once('close', (code, signal) => signal ? reject(new Error('Redeploy terminated; inspect retained evidence')) : resolve(code ?? 1));
   });
 }
+/** Host-local entry shared by cutover and boot. Only the inspected immutable
+ * controller may consume the protected server1 environment and role grants. */
+export function nativeSuccessorCommand(args, entry) {
+  const match = /^\/root\/\.local\/share\/keryx-releases\/([a-f0-9]{40})\/source\/scripts\/redeploy\.mjs$/.exec(entry);
+  const [original, originalHash, renewal, renewalHash, prepHash, successor, successorHash, mode] = args;
+  const protectedJson = file => typeof file === 'string' && /^\/root\/\.local\/share\/keryx-private-release-archives\/[A-Za-z0-9_/-]+\/[A-Za-z0-9_-]+\.json$/.test(file) && path.posix.resolve(file) === file;
+  if (!match || ![7,8].includes(args.length) || ![original,renewal,successor].every(protectedJson) ||
+      ![originalHash,renewalHash,prepHash,successorHash].every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) ||
+      (args.length === 8 && !['--verify-only','--verify-predecessor'].includes(mode)))
+    throw Error('Invalid native successor boot controls');
+  const source = path.posix.dirname(path.posix.dirname(entry));
+  return ['--nonblock','/run/lock/keryx-server1-public-admission.lock',
+    '/usr/bin/node','--env-file=/root/keryx/.env.local','--import',source+'/node_modules/tsx/dist/loader.mjs',
+    source+'/scripts/postgres/server1-native-bootstrap.mts',original,originalHash,'--policy-renewal',renewal,renewalHash,prepHash,
+    '--successor',successor,successorHash,...(mode ? [mode] : [])];
+}
+
 export async function runRedeployCommand(args, { prepare = prepareImmutableRelease, deploy = runRedeploy } = {}) {
   if (args.length === 0) return deploy();
+  if (args[0] === '--activate-native-successor') {
+    if (process.platform !== 'linux' || process.getuid() !== 0) throw Error('Successor admission requires server1');
+    const argv = nativeSuccessorCommand(args.slice(1), fileURLToPath(import.meta.url));
+    const child = spawnSync('/usr/bin/flock', argv, {cwd:'/root/keryx',stdio:'inherit',env:{PATH:'/usr/bin:/bin',HOME:'/root'}});
+    if (child.error || child.signal || child.status === null) throw Error('Inspect native successor admission');
+    return child.status;
+  }
   if (args[0] !== '--prepare-release' || ![6, 7].includes(args.length) ||
       args.length === 7 && args[6] !== '--mainnet-public-build')
     throw Error('Expected --prepare-release REPO RELEASES FULL_COMMIT DEPENDENCIES NPM_CLI [--mainnet-public-build]');
