@@ -14,7 +14,7 @@ import { memoAbi, memoContract, paymentCall, verifyPayment, type PaymentReceipt 
 const id = "demo-1", payer = "0x1111111111111111111111111111111111111111";
 const recipient = "0x2222222222222222222222222222222222222222";
 const blob = Buffer.alloc(32, 42).toString("base64url");
-const payload = { schema: "urn:keryx:research-receipt:1", dispatch: { id, question: "Why?", answer: "Answer [S1]" },
+const payload = { schema: "urn:keryx:research-receipt:1", dispatch: { id, question: "Why?", answer: "Answer [S1] <script>example</script>" },
   claims: [{ claim: "Example", evidence: [{ marker: "S1", quote: "Public excerpt" }] }],
   citations: [{ marker: "S1", sourceName: "Source" }], settlement: { mode: "offline" } };
 const receipt = { payload, integrity: { algorithm: "sha256", canonicalization: "keryx-json-v1", scope: "payload",
@@ -105,6 +105,8 @@ describe("Arc USDC proof", () => {
     const { content, call } = await fixture();
     await expect(checkoutPage(blob, "wrong", service(content))).rejects.toThrow("reviewed");
     const html = await checkoutPage(blob, call.memoId, service(content));
+    expect(html).toContain("Answer [S1] &lt;script&gt;example&lt;/script&gt;");
+    expect(html).toContain("[S1] Public excerpt");
     const button = { disabled: false, onclick: () => {} }, status = { textContent: "" }, store = new Map();
     let chain = "0x1", task: Promise<unknown> = Promise.resolve();
     const request = vi.fn(async ({ method }: { method: string }) => {
