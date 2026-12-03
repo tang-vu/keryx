@@ -87,3 +87,6 @@ independently prove that Keryx originally served those bytes. Publisher
 EIP-712 content manifests authenticate opted-in full text; SourceRegistry remains creator/payee/price
 authority; Circle remains settlement evidence; ArcScan transaction hashes remain on-chain cash-out
 proof. The portable receipt composes those public references without replacing any of them.
+
+An opt-in testnet checkout can archive an authorized public report through Morse and link its
+Walrus blob to a USDC payment. [Run the Arc and Walrus demo](arc-walrus-challenge.md).

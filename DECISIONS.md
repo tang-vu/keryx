@@ -9879,3 +9879,12 @@ schedule or publication follows from these source changes.
 ## Bind an expiry extension to the installed release and a reviewed controller (2026-11-26)
 
 The installed native release preserves its original roles, treasury policy, environment and acknowledged cutover as evidence. A separately prepared controller can admit a cold start of the same application with an explicitly authorized successor expiry. The controller verifies both immutable cohorts, the exact environment change, the current storage identity, custody and cumulative signer accounting. This allows recovery after an expiry while retaining the historical release record and all pending exposure. See the public expiry procedure in [mainnet operations](docs/mainnet-operations.md).
+
+## Bind an opt-in report payment to the published evidence (2026-12-03)
+
+The challenge checkout publishes a reviewed public receipt through Morse on Walrus testnet.
+The buyer signs an Arc Testnet Memo call that binds its USDC transfer to the blob ID and the
+SHA-256 of the exact bundle bytes. A reviewer can reconstruct the link from the transaction
+alone. The publisher specifies the demo recipient. Creator compensation retains its separate
+authority in the research receipt. Explicit publication keeps the public storage lifetime under
+the report owner's control. [Workflow and verification](docs/arc-walrus-challenge.md).
