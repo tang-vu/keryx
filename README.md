@@ -16,6 +16,13 @@ with Circle Gateway and x402.
 **[MCP / API / CLI](https://keryx.cc/integrations)** ·
 **[Watch the product demo — 2:49, narrated and subtitled](https://youtu.be/4uHylKXcv5Y)**
 
+**Arc + Walrus Challenge · The Six-Blob Decision**
+
+[Open the demo on Walrus mainnet](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/by-object-id/0x08c5e2a5b062784118a601f80a64ea8cdf84e67d3685e98202080ae6c60530fb) ·
+[Watch the 68-second video](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/by-object-id/0x62707c18dd1445fc82c5d44c7283995c1b5a8a4a7b0f65c06d6ee9fbaffd9f63) ·
+[Inspect the report](https://aggregator.walrus-mainnet.walrus.space/v1/blobs/by-object-id/0x84f34511d05417eef3fa7a7b89114e1bfc5047e7d88f8d58a58b88105d02001e) ·
+[Check the payment and blob ID](docs/arc-walrus-challenge.md#the-six-blob-decision)
+
 Developed continuously since June 2026: source discovery and creator payments now connect
 to research briefs, literature tools and durable desktop/CLI tasks. Developers and
 researchers use it for concrete work; [recorded tasks](#see-users-use-it) include
